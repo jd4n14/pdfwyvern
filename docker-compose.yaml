@@ -27,46 +27,88 @@ services:
         condition: service_started
 
   zitadel:
+    restart: unless-stopped
     image: ghcr.io/zitadel/zitadel:latest
-    command: start-from-init --masterkeyFromEnv --tlsMode disabled
+    command: start-from-init --masterkey "MasterkeyNeedsToHave32Characters"
     ports:
       - "8081:8080"
+      - "3002:3000"
     environment:
+      # External domain and security settings
+      ZITADEL_EXTERNALDOMAIN: ${ZITADEL_EXTERNALDOMAIN:-localhost}
+      ZITADEL_EXTERNALPORT: ${ZITADEL_EXTERNALPORT:-8081}
+      ZITADEL_EXTERNALSECURE: ${ZITADEL_EXTERNALSECURE:-false}
+      ZITADEL_TLS_ENABLED: false
+
+      # Database connection settings
       ZITADEL_DATABASE_POSTGRES_HOST: ${ZITADEL_DATABASE_POSTGRES_HOST:-postgres}
       ZITADEL_DATABASE_POSTGRES_PORT: ${ZITADEL_DATABASE_POSTGRES_PORT:-5432}
       ZITADEL_DATABASE_POSTGRES_DATABASE: ${ZITADEL_DATABASE_POSTGRES_DATABASE:-zitadel}
-      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: ${ZITADEL_DATABASE_POSTGRES_USER_USERNAME:-zitadel}
-      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${ZITADEL_DATABASE_POSTGRES_USER_PASSWORD:-zitadel-secret}
-      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: ${ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE:-disable}
       ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: ${ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME:-postgres_admin}
       ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: ${ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD:-postgres_admin_secret}
       ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: ${ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE:-disable}
-      ZITADEL_EXTERNALSECURE: ${ZITADEL_EXTERNALSECURE:-false}
-      ZITADEL_EXTERNALPORT: ${ZITADEL_EXTERNALPORT:-8081}
-      ZITADEL_EXTERNALDOMAIN: ${ZITADEL_EXTERNALDOMAIN:-localhost}
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: ${ZITADEL_DATABASE_POSTGRES_USER_USERNAME:-zitadel}
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${ZITADEL_DATABASE_POSTGRES_USER_PASSWORD:-zitadel-secret}
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: ${ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE:-disable}
+
+      # Login client configuration
+      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /app/data/login-client.pat
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: false
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_USERNAME: login-client
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_MACHINE_NAME: Automatically Initialized IAM_LOGIN_CLIENT
+      ZITADEL_FIRSTINSTANCE_ORG_LOGINCLIENT_PAT_EXPIRATIONDATE: '2029-01-01T00:00:00Z'
+
+      # Login v2 configuration
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: true
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_BASEURI: http://localhost:3002/ui/v2/login/
+      ZITADEL_OIDC_DEFAULTLOGINURLV2: http://localhost:3002/ui/v2/login/login?authRequest=
+      ZITADEL_OIDC_DEFAULTLOGOUTURLV2: http://localhost:3002/ui/v2/login/logout?post_logout_redirect=
+      ZITADEL_SAML_DEFAULTLOGINURLV2: http://localhost:3002/ui/v2/login/login?samlRequest=
+
+      # First instance admin user
       ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME: ${ZITADEL_FIRSTINSTANCE_ORG_HUMAN_USERNAME:-admin@pdfwyvern.local}
       ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD: ${ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD:-Admin123!}
-      ZITADEL_MASTERKEY: ${ZITADEL_MASTERKEY:-MasterkeyNeedsToHave32Characters}
+    user: "0"
+    volumes:
+      - zitadel_data:/app/data:delegated
     depends_on:
       postgres:
         condition: service_started
     healthcheck:
       test: ["CMD", "/app/zitadel", "ready"]
       interval: 10s
-      timeout: 5s
+      timeout: 60s
       retries: 5
-      start_period: 30s
+      start_period: 10s
+
+  login:
+    restart: unless-stopped
+    image: ghcr.io/zitadel/zitadel-login:latest
+    environment:
+      - ZITADEL_API_URL=http://localhost:8080
+      - NEXT_PUBLIC_BASE_PATH=/ui/v2/login
+      - ZITADEL_SERVICE_USER_TOKEN_FILE=/app/data/login-client.pat
+    network_mode: service:zitadel
+    user: "0"
+    volumes:
+      - zitadel_data:/app/data:ro
+    depends_on:
+      zitadel:
+        condition: service_healthy
+        restart: false
 
   gotenberg:
     image: gotenberg/gotenberg:8
     ports:
-      - "3000:3000"
+      - "3001:3000"
     deploy:
-      replicas: 3
+      replicas: 1
 
   postgres:
-    image: postgres:18
+    restart: unless-stopped
+    image: postgres:17
     environment:
+      PGUSER: ${POSTGRES_USER:-postgres_admin}
       POSTGRES_USER: ${POSTGRES_USER:-postgres_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_admin_secret}
       PDFWYVERN_DB_USER: ${PDFWYVERN_DB_USER:-pdfwyvern}
@@ -75,6 +117,18 @@ services:
       ZITADEL_DB_USER: ${ZITADEL_DB_USER:-zitadel}
       ZITADEL_DB_PASSWORD: ${ZITADEL_DB_PASSWORD:-zitadel-secret}
       ZITADEL_DB_NAME: ${ZITADEL_DB_NAME:-zitadel}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready
+        - -d
+        - postgres
+        - -U
+        - postgres_admin
+      interval: 10s
+      timeout: 30s
+      retries: 5
+      start_period: 20s
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./scripts/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh
@@ -100,3 +154,4 @@ volumes:
   pgdata:
   redisdata:
   miniodata:
+  zitadel_data:
