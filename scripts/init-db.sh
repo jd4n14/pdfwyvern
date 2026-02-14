@@ -1,5 +1,31 @@
 #!/bin/bash
-psql -U postgres_admin -c "CREATE USER zitadel WITH PASSWORD 'zitadel-secret';"
-psql -U postgres_admin -c "CREATE DATABASE zitadel OWNER zitadel;"
-psql -U postgres_admin -c "CREATE USER pdfwyvern WITH PASSWORD 'secret';"
-psql -U postgres_admin -c "CREATE DATABASE pdfwyvern OWNER pdfwyvern;"
+
+set -euo pipefail
+
+POSTGRES_ADMIN_USER="${POSTGRES_USER:-postgres_admin}"
+
+ZITADEL_DB_USER="${ZITADEL_DB_USER:-zitadel}"
+ZITADEL_DB_PASSWORD="${ZITADEL_DB_PASSWORD:-zitadel-secret}"
+ZITADEL_DB_NAME="${ZITADEL_DB_NAME:-zitadel}"
+
+PDFWYVERN_DB_USER="${PDFWYVERN_DB_USER:-pdfwyvern}"
+PDFWYVERN_DB_PASSWORD="${PDFWYVERN_DB_PASSWORD:-secret}"
+PDFWYVERN_DB_NAME="${PDFWYVERN_DB_NAME:-pdfwyvern}"
+
+psql -v ON_ERROR_STOP=1 -U "$POSTGRES_ADMIN_USER" <<EOSQL
+SELECT format('CREATE USER %I WITH PASSWORD %L', '$ZITADEL_DB_USER', '$ZITADEL_DB_PASSWORD')
+WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = '$ZITADEL_DB_USER')
+\gexec
+
+SELECT format('CREATE USER %I WITH PASSWORD %L', '$PDFWYVERN_DB_USER', '$PDFWYVERN_DB_PASSWORD')
+WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = '$PDFWYVERN_DB_USER')
+\gexec
+
+SELECT format('CREATE DATABASE %I OWNER %I', '$ZITADEL_DB_NAME', '$ZITADEL_DB_USER')
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '$ZITADEL_DB_NAME')
+\gexec
+
+SELECT format('CREATE DATABASE %I OWNER %I', '$PDFWYVERN_DB_NAME', '$PDFWYVERN_DB_USER')
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '$PDFWYVERN_DB_NAME')
+\gexec
+EOSQL

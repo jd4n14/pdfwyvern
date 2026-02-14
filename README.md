@@ -1,6 +1,17 @@
 # PDFWyvern
 
+> Estado del documento: **Roadmap técnico / diseño objetivo**.
+> Este README describe la arquitectura y plan de implementación deseados.
+> El repositorio actual puede no contener todavía todos los módulos, endpoints o archivos aquí listados.
+
 Servicio de generación de PDFs de alto rendimiento construido en Go, que utiliza [Gotenberg](https://gotenberg.dev) como motor de conversión. Soporta generación desde HTML y URLs, con tres modos de entrega, almacenamiento compatible con S3, y preparado para cargas altas.
+
+## Estado actual vs objetivo
+
+| Tipo | Descripción |
+|---|---|
+| **Estado actual** | Bootstrap inicial del repositorio y base de infraestructura. |
+| **Objetivo** | Plataforma completa multi-tenant con auth, cola, storage, dashboard y observabilidad. |
 
 ## Arquitectura General
 
@@ -77,7 +88,7 @@ La petición registra los parámetros y devuelve una URL estable. El PDF se gene
 
 ---
 
-## Estructura del Proyecto
+## Estructura Objetivo del Proyecto
 
 ```
 pdfwyvern/
@@ -222,6 +233,7 @@ Zitadel Instance
 
 ```go
 // internal/auth/middleware.go
+// Pseudocódigo de referencia de diseño (no implementación final exacta).
 func AuthMiddleware(zitadelDomain, projectID string) func(http.Handler) http.Handler {
     // Inicializar verificador OIDC con JWKS de Zitadel
     keySet := oidc.NewRemoteKeySet(ctx, zitadelDomain+"/.well-known/openid-configuration")
@@ -472,6 +484,7 @@ Se utiliza **Redis Streams** (o como alternativa, [River](https://github.com/riv
 ### Workers:
 
 ```go
+// Pseudocódigo de referencia de diseño (no implementación final exacta).
 type WorkerPool struct {
     numWorkers  int
     queue       Queue
@@ -576,6 +589,18 @@ cleanup:
 ---
 
 ## Docker Compose
+
+Compose carga automáticamente variables desde `./.env` (mismo directorio del `docker-compose.yaml`).
+
+Uso recomendado:
+
+```bash
+cp .env.example .env
+# edita .env con tus valores
+docker compose up --build
+```
+
+El `docker-compose.yaml` usa `${VAR:-default}`, así que si una variable no existe en `.env`, se usa el valor por defecto.
 
 ```yaml
 services:
@@ -838,6 +863,7 @@ package ui
 import "embed"
 
 //go:embed all:dist
+// Ejemplo de diseño objetivo para embedding del frontend.
 var DistFS embed.FS
 ```
 
